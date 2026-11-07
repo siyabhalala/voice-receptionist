@@ -1,0 +1,6 @@
+# Versions below are the ones the test suite passed against (Python 3.12).
+fastapi==0.162.0
+uvicorn==0.54.0
+pydantic-settings==2.16.2
+pytest==9.2.0
+httpx==0.28.1
