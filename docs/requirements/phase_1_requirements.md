@@ -113,7 +113,7 @@ All prices must be re-checked on the provider's site on the day of purchase. A c
 | Vapi base tier allows 4 concurrent calls (pricing changed Sept 2026) | **Partly verified**: a row on docs.vapi.ai's pricing page lists 4 / 10 / 30 / custom, and third-party trackers describe the base tier as 4 and Core ($29/mo) as 10. The column headers were not visible to me — confirm on the live pricing page. Older sources say 10 and are stale. | docs.vapi.ai pricing page |
 | Vapi extra concurrency costs $10 per line per month | Third-party only — re-verify | |
 | Vapi concurrency is per organisation and counts inbound + outbound together | Support/community answers — re-verify | |
-| Vapi server URLs have no authentication until a credential is attached | **Partly verified**: Vapi's docs describe credentials as something you create and attach per server URL; the explicit "no auth by default" statement comes from a third-party guide (Hookdeck). Confirm when configuring. | docs.vapi.ai — server authentication |
+| Vapi server URLs have no authentication until a credential is attached | **Partly verified (documentation only; no live Vapi delivery or authentication test has passed)**: Vapi's docs describe credential types (Bearer, OAuth 2.0, HMAC) and attaching a credential per server URL on saved resources; the explicit "no auth by default" statement comes from a third-party guide (Hookdeck). Confirm when configuring. | docs.vapi.ai — server authentication |
 | Vapi tool-call messages block the live call until we respond | Third-party — re-verify | |
 | Calendly API trial access to the booking endpoint | **Unverified** | |
 | Calendly availability and invitee-lookup endpoints; booking idempotency | **Unverified** | |

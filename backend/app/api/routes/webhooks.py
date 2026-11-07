@@ -13,8 +13,12 @@ router = APIRouter(prefix="/webhooks", tags=["webhooks"])
 def receive_vapi_event(payload: VapiWebhookRequest) -> WebhookAck:
     """Receive a Vapi event.
 
-    NOT AUTHENTICATED: Vapi's real authentication mechanism has not been
-    verified yet (spike V-01). Do not expose this endpoint publicly.
+    CURRENTLY UNAUTHENTICATED: this endpoint is a skeleton and performs no
+    authentication, replay protection or deduplication. Do not expose it
+    publicly. The approved direction (D-06) is Bearer authentication first
+    (Stage 1, satisfying NFR-14 and AC-20), then HMAC-SHA256 later; neither
+    is implemented, and Stage 1 still needs separate approval. See
+    docs/research/v01_webhook_authentication_findings.md.
     Only the event type is logged, never the body.
     """
     event_type = payload.message.type

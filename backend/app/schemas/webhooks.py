@@ -1,9 +1,15 @@
 """Webhook schemas.
 
-ASSUMPTION (unverified, see spike V-01): Vapi wraps each server event as
-{"message": {"type": "...", "call": {"id": "..."}, ...}}. Only the fields we
-need are validated; everything else is tolerated, because event payloads differ
-by type and we have not yet checked the official documentation.
+Vapi's documentation describes each server event as
+{"message": {"type": "...", "call": {...}, ...}} (see
+docs/architecture/system_architecture.md, Appendix A). Only the fields we need
+are validated; everything else is tolerated, because event payloads differ by
+type.
+
+LIMITATIONS: this shape comes from documentation only and has not been checked
+against a real webhook delivery. The exact field names inside `call` (here
+`call.id`) are still unconfirmed (Q-08), and the schema has been tested only
+with synthetic payloads.
 """
 
 from typing import Literal

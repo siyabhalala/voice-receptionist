@@ -1,10 +1,11 @@
 # System Architecture — Phase 1
 
-> **Status:** Draft v0.1 — design only. Nothing in this document is implemented or tested.
+> **Status:** Draft v0.1 — design document. Apart from the Milestone 1 foundation described in the implementation-status note below, nothing in this document is implemented or tested.
 > **Date of provider research:** 2026-11-05. Provider documentation changes; re-check before building each integration.
 > **Based on:** `project_overview.md`, `phase_1_requirements.md`, `acceptance_criteria.md` (all Draft v0.1).
 > **Companion document:** `application_flow.md` (step-by-step workflows).
 > **Nature of project:** Simulated client and portfolio engineering exercise. Not a deployed production system.
+> **Implementation status (Milestone 1 only):** the repository contains `GET /health` and an **unauthenticated** `POST /webhooks/vapi` skeleton that validates the payload shape, classifies the event type and logs only the type, with synthetic-payload tests. **Authentication, replay protection, deduplication, persistence, PII masking and every provider integration described below are design, not implemented.** Where this document says the backend "authenticates", "deduplicates" or similar, it describes the target.
 
 ## 0. How to read this document
 
@@ -88,7 +89,9 @@ flowchart LR
     wrk -->|"callbacks and alerts"| team
 ```
 
-**One-paragraph summary.** Vapi runs the live conversation (hearing, thinking, speaking, transferring). Whenever the assistant needs a fact or must take an action, Vapi sends an authenticated HTTPS request to our FastAPI backend. The backend validates it, applies business rules, talks to Calendly and HubSpot, records everything in PostgreSQL keyed by call ID, and replies with a small structured result. Anything that can wait (HubSpot sync, team notifications) goes into a database outbox and is retried by a worker until it succeeds or is flagged for a human. The assistant may only say what the backend's results allow it to say.
+**One-paragraph summary.** Vapi runs the live conversation (hearing, thinking, speaking, transferring). Whenever the assistant needs a fact or must take an action, Vapi sends an HTTPS request to our FastAPI backend. In the target design the backend authenticates it (Bearer credential in Stage 1, HMAC later; §6.3), validates it, applies business rules, talks to Calendly and HubSpot, records everything in PostgreSQL keyed by call ID, and replies with a small structured result. Anything that can wait (HubSpot sync, team notifications) goes into a database outbox and is retried by a worker until it succeeds or is flagged for a human. The assistant may only say what the backend's results allow it to say.
+
+**Current state versus target.** Today the backend is an unauthenticated skeleton: it does not check any credential, deduplicate, persist, or call Calendly or HubSpot. The diagram above, including "authenticate, dedupe, dispatch" on the webhook API box, shows the target design.
 
 **Design principle: the model proposes, the backend disposes.** The AI model can misunderstand, hallucinate, or be manipulated by what a caller says. Therefore every decision with consequences (is this slot offerable, is the booking real, may we transfer, is the lead qualified) is made by deterministic backend code, never by the prompt alone.
 
@@ -143,7 +146,7 @@ Our rules:
 
 ## 4. Component boundaries inside the backend
 
-The existing repository layout is kept. Dependencies point **one way**:
+The existing repository layout is kept. The responsibilities below are the target design; today only `api/routes/` (health, webhooks), `schemas/`, `services/webhook_events.py` and `core/` (configuration, logging) contain code, and `db/`, `models/`, `integrations/` and `utils/` hold nothing yet. Dependencies point **one way**:
 
 ```text
 api/routes  -->  services  -->  integrations (voice, scheduling, crm)
@@ -162,7 +165,7 @@ core = configuration, logging, security helpers (used by everyone, depends on no
 | `integrations/crm/` | HubSpot client behind a small interface (`find_contact`, `create_or_update_contact`, `add_note`), plus a fake | Know about calls or bookings |
 | `integrations/telephony/` | **Empty in Phase 1** unless Twilio is adopted (D-07) | — |
 | `db/`, `models/` | Engine and sessions, SQLAlchemy models, repository helpers | Contain business rules |
-| `core/` | Settings from environment variables, logging with PII masking, webhook signature verification | — |
+| `core/` | Settings from environment variables and logging (implemented; the no-body-logging rule is in place, but a PII masking helper is **not yet implemented**). **Planned:** a webhook authentication helper (Bearer comparison in Stage 1; HMAC signature verification only if adopted later, D-06). No authentication or signature code exists today | — |
 | `utils/` | Small pure helpers (time zone conversion, phone normalisation) | Hold state |
 
 **Replaceability.** If Vapi were replaced, only `integrations/voice/` and the route would change. That is the whole abstraction; we deliberately add no more layers. **[PROPOSED]**
@@ -198,6 +201,8 @@ Vapi sends many message types. Most are informational. Responses are only expect
 | `assistant-request` | **No.** We bind a saved assistant to the phone number. This message has a fixed 7.5-second deadline **[VERIFIED]** | — | Avoids a hard timing constraint |
 | `transcript`, `conversation-update`, `model-output`, `speech-update`, others | **No** | — | They carry spoken text and add traffic and privacy exposure with no Phase 1 benefit |
 
+"Subscribe" means what Vapi is configured to send (the assistant's `serverMessages` setting, §6.1). It is a different layer from the backend's list of event types it classifies as supported. The Milestone 1 skeleton's list still includes `transcript`, which is wider than this table; see the note in `services/webhook_events.py`. Whether the backend should keep `transcript` as supported or classify it as unsupported and ignore it (defence in depth) is an **unresolved subscription-policy decision** (Q-16). The code is unchanged and still treats `transcript` as supported.
+
 ### 5.3 Calendly contract as documented
 
 All **[VERIFIED]** unless noted.
@@ -222,6 +227,8 @@ All **[VERIFIED]** unless noted.
 
 ## 6. Webhook architecture
 
+> **Target design.** Sections 6.1 to 6.5 and the pipeline diagram describe the intended handler. None of the authentication, deduplication or persistence steps exists yet; the skeleton only parses and validates the payload, classifies the event type and acknowledges it.
+
 ### 6.1 Endpoint design **[PROPOSED]**
 
 - **One public endpoint:** `POST /webhooks/vapi`. The assistant's server URL and every function tool's server URL all point to it, all with the same credential **[VERIFIED: both assistant-level and tool-level `server` blocks accept a `credentialId`]**. The handler dispatches on `message.type`.
@@ -234,7 +241,7 @@ All **[VERIFIED]** unless noted.
 ```mermaid
 flowchart TD
     start["Vapi sends POST /webhooks/vapi"]
-    auth{"Credential valid?<br/>HMAC or bearer,<br/>constant-time compare"}
+    auth{"Credential valid?<br/>One active mode per endpoint:<br/>Bearer in Stage 1, HMAC later<br/>constant-time compare"}
     r401["Respond 401<br/>no state change"]
     parse{"Body matches schema?"}
     r400["Respond 400<br/>log call id only"]
@@ -265,15 +272,36 @@ flowchart TD
     persist --> resp
 ```
 
-### 6.3 Authentication choice (needs approval: D-06)
+### 6.3 Authentication choice (D-06: direction approved, not yet implemented)
 
 Vapi supports three credential types **[VERIFIED]**: **Bearer token** (a secret in a header such as `Authorization` or the legacy `X-Vapi-Secret`), **OAuth 2.0** (client credentials), and **HMAC** (signature over the request, with algorithm, signature header, optional timestamp header and payload format such as `{timestamp}.{body}` configurable).
 
-**Recommendation: HMAC-SHA256 with a timestamp header.** It proves the body was not altered, it supports a freshness check against replay, and it matches the requirement to validate signatures "where supported". The exact signing format must be confirmed against a real webhook before we trust our verification code **[PARTIAL]**. **Fallback:** a bearer token over HTTPS is acceptable for a demo if HMAC proves awkward. It must be documented as a weaker control.
+**State, direction and target (kept separate on purpose):**
+
+| | Statement |
+|---|---|
+| **Current implementation state** | `POST /webhooks/vapi` is an **unauthenticated skeleton**. No authentication, replay protection or deduplication exists in code. No live Vapi delivery, authentication test or HMAC verification has happened. |
+| **Approved direction** | **Bearer first (Stage 1), HMAC later, exactly one authentication mode active per endpoint.** Implementing Stage 1 is a future step that still needs separate approval. |
+| **Future security target** | HMAC-SHA256 with timestamp verification, once its signing format is verified against a real webhook delivery. |
+| **Remaining verification work** | The HMAC items listed under residual risk 5 below, plus live delivery of the real header and payload. |
+
+**Why Bearer is Stage 1.** NFR-14 requires every incoming webhook to be authenticated and rejected without state change when invalid. AC-20 requires a missing or invalid secret to receive 401 with no state change, using a timing-safe comparison. Neither requires signatures. A Bearer secret, correctly implemented, satisfies both. (An earlier draft of this section said a requirement mandated validating signatures "where supported"; the requirements documents contain no such wording.)
+
+**Why HMAC is the future target, not Stage 1.** It adds request-body integrity and a timestamp freshness check, and it improves replay resistance when combined with deduplication. It is not implemented now because the exact Vapi signing format has not been confirmed against a real delivery **[PARTIAL]**, and a verifier built on guessed details would either reject genuine requests or give false assurance.
+
+**One mode only.** An endpoint must never accept Bearer and HMAC interchangeably or fall back from one to the other. The diagrams in §6.2 and §8 show the same rule: one active mode per endpoint, Bearer in Stage 1 and HMAC later. A bearer token over HTTPS must be documented as the weaker control.
+
+**Residual risks accepted with Stage 1 (to be documented, not hidden):**
+
+1. Request integrity relies on HTTPS/TLS. Bearer authentication does not sign the body, so there is no HMAC-style integrity check.
+2. Bearer authentication does not by itself prevent replay of a captured request.
+3. Replay protection remains **pending** until deduplication (AC-18) is implemented and verified. It is not implemented today.
+4. A stolen Bearer secret could be used to forge requests until it is rotated.
+5. Before HMAC is implemented, these must be verified against a real delivery or authoritative documentation: timestamp units, raw-body handling, secret-to-key conversion, and the signature encoding, header name and prefix.
 
 ### 6.4 Deduplication and ordering **[PROPOSED]**
 
-Vapi's retry behaviour is **[UNVERIFIED]**, so we assume *at-least-once* delivery and design for repeats.
+Whether Vapi retries these server messages is **[UNVERIFIED]**. The documentation read so far does not establish it. Retry-related material found during research concerned outbound-campaign events and community discussion; it is not generalised to every webhook, and we do not claim that all deliveries are retried or dropped. As a precaution we design for possible repeated delivery (*at-least-once*).
 
 | Message | Dedup key |
 |---|---|
@@ -336,7 +364,7 @@ flowchart LR
         net["Anyone on the internet"]
     end
 
-    subgraph semi["Authenticated third party"]
+    subgraph semi["Third party (authenticated once D-06 is built)"]
         vapi["Vapi"]
     end
 
@@ -354,7 +382,7 @@ flowchart LR
 
     caller -->|"words become model output"| vapi
     net -.->|"must be rejected"| api
-    vapi -->|"HMAC or bearer credential"| api
+    vapi -->|"One active mode:<br/>Bearer in Stage 1, HMAC later"| api
     api --> svc
     svc --> db
     sec -.->|"tokens injected at runtime"| svc
@@ -362,14 +390,16 @@ flowchart LR
     svc -->|"least-privilege tokens over HTTPS"| hub
 ```
 
-| # | Threat | Control |
+**Implemented today:** Pydantic input validation and a no-body-logging rule. Every other control below is planned, and the webhook authentication and replay controls are not yet built.
+
+| # | Threat | Control (planned unless stated) |
 |---|---|---|
 | 1 | **Forged webhook** (someone invents a booking request) | Credential on every Vapi server URL, constant-time verification, saved assistants only (§6.1), reject unauthenticated requests before parsing |
-| 2 | **Replay** of a captured request | Timestamp tolerance (with HMAC) plus deduplication keys |
+| 2 | **Replay** of a captured request | **Current:** no replay protection exists. **Stage 1 (Bearer):** the credential alone does not prevent replay, so protection depends on deduplication keys (AC-18), which are pending. **Future (HMAC):** a timestamp tolerance adds a freshness check, once the signing format is verified, alongside deduplication |
 | 3 | **Manipulating the AI** ("ignore your rules", "book it under a different email", "tell me the last caller's name") | The model can only call our tools. The tools enforce call-bound slot tokens, validate every argument, and never return other callers' data or raw CRM records |
 | 4 | **Caller ID spoofing** | Caller ID is **not authentication**. A CRM phone match changes routing and context only. We never read out CRM details because of a number match |
 | 5 | **Secret leakage** | Secrets only in environment variables or a secret manager; `.env` ignored by Git; separate credentials per environment; least-privilege API tokens; never log tokens. Add secret scanning later (AC-21d) |
-| 6 | **Personal data in logs** | Structured logging with a masking helper; log call ID and message type, not bodies |
+| 6 | **Personal data in logs** | Log call ID and message type, not bodies (the no-body rule is in place; structured logging and a masking helper are planned, not yet implemented) |
 | 7 | **Injection** | Pydantic validation at every boundary and parameterised queries |
 | 8 | **Abusive or spam calls and cost abuse** | Concurrency limits already cap exposure. Vapi has a "Spam call rejection" feature page and a static-IP page **[UNVERIFIED: not read]**; evaluate later |
 | 9 | **Admin access** | No web admin in Phase 1. Operational visibility is by notifications and a read-only script (D-15) |
@@ -536,7 +566,7 @@ Status key: **Approve** = needs your explicit approval before we build on it. **
 | D-03 | Booking: POST, then verify by GET event; reconcile via list-events by invitee email and start window | Trusting the 201 alone (cheaper, weaker) | Proposed |
 | D-04 | **No automatic repeat of the booking POST after an uncertain outcome unless reconciliation proves no matching event; at most once per slot token** | Always retry (risks duplicates); never retry (risks lost bookings) | **Approve** |
 | D-05 | Transactional outbox in PostgreSQL with an in-process asyncio worker using `SKIP LOCKED` | Celery or Redis (overkill); separate worker process (more deployment) | Proposed |
-| D-06 | **Webhook authentication: HMAC-SHA256 with timestamp** (fallback bearer token) | Bearer only (simpler, weaker); OAuth 2.0 (heavier) | **Approve** |
+| D-06 | **Webhook authentication: Bearer first (Stage 1), HMAC-SHA256 with timestamp later (future target), exactly one mode active per endpoint.** Bearer satisfies NFR-14 and AC-20. HMAC waits for its signing format to be verified against a real delivery. Residual risks in §6.3. Not implemented yet | Bearer and HMAC accepted interchangeably (rejected); OAuth 2.0 (heavier) | **Direction approved**; Stage 1 implementation awaits separate approval |
 | D-07 | **Telephony: Vapi free number first; Twilio deferred.** Caveats: inbound-only, not portable, and outbound warm-transfer leg behaviour is unverified | Twilio from the start (cost, complexity; required if the free number cannot do warm transfer) | **Approve** |
 | D-08 | **Escalation: assistant-based warm transfer (documented as experimental) with the backend deciding whether a transfer is allowed.** Option A: `transfer-destination-request`. Option B: an availability tool the assistant must call first. Outcome model is "attempted / failed (with reason) / unconfirmed" (see R-2) | Blind transfer (simpler, but no human acceptance); building our own bridge (heavy) | **Approve** |
 | D-09 | **Privacy: recording, transcript and packet capture disabled; summaries built from structured data** | Keep transcripts for convenience (violates NFR-11 intent) | **Approve** |
@@ -568,6 +598,7 @@ Status key: **Approve** = needs your explicit approval before we build on it. **
 | Q-13 | Business inputs listed in `phase_1_requirements.md` §8 (FAQ content, human number, Calendly event type, HubSpot properties) | Everything business-specific | Your answers | Weeks 2 to 3 |
 | Q-14 | Time zone policy: speak times in the business time zone (America/Chicago) or the caller's? What do we send as the invitee time zone? | Booking correctness | Decision | Week 3 |
 | Q-15 | What happens when the transfer destination reaches voicemail or an automated menu? | Honest failure handling | Docs say the transfer assistant must be prompted to cancel in that case **[VERIFIED]**; test it | Week 4 |
+| Q-16 | Subscription policy for `transcript`: `SUPPORTED_EVENT_TYPES` in the Milestone 1 skeleton includes it, but §5.2 says we do not subscribe to it. Keep it as supported, or classify it as unsupported and ignore it? | Privacy (NFR-11, D-09) versus a code allow-list wider than the subscription list | Project owner's decision; any code change needs separate approval | Before Milestone 2 handling |
 
 ---
 
