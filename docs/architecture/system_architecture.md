@@ -604,7 +604,7 @@ Status key: **Approve** = needs your explicit approval before we build on it. **
 
 ## 15. Discrepancies found in the requirements documents
 
-The three requirements documents were **not modified**. These are reported for your decision.
+Apart from the Vapi authentication row in `phase_1_requirements.md` §7, clarified during the V-01 correction, the requirements documents were not modified. Requirement and acceptance-criteria wording is unchanged. These are reported for your decision.
 
 | ID | Where | Issue | Suggested resolution | Severity |
 |---|---|---|---|---|
