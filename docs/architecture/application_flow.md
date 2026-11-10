@@ -5,7 +5,7 @@
 > **Based on:** `project_overview.md`, `phase_1_requirements.md`, `acceptance_criteria.md`, and `system_architecture.md` (read that first; this document uses its terms).
 > **Evidence tags** (**[VERIFIED]**, **[PARTIAL]**, **[UNVERIFIED]**, **[PROPOSED]**) mean the same as in `system_architecture.md` §0.1. Anything without a tag is our own design reasoning.
 > **Nature of project:** Simulated client and portfolio engineering exercise.
-> **Implementation status:** every flow below is the **target architecture**. The current backend has only `GET /health` and an **unauthenticated** `POST /webhooks/vapi` skeleton (payload-shape validation, event-type classification, synthetic-payload tests). Bearer authentication is the approved Stage 1 direction (D-06) but is **not implemented**; HMAC is a future target. Event deduplication and idempotency are **not implemented** (AC-18 pending). Where a flow says the backend authenticates, dedupes, or returns 401, that is target behaviour, not current or verified behaviour.
+> **Implementation status:** every flow below is the **target architecture**. The current backend has only `GET /health` and a `POST /webhooks/vapi` skeleton protected by Stage 1 Bearer authentication (D-06; payload-shape validation, event-type classification, tests with synthetic payloads and synthetic credentials only). HMAC is a future target and is **not implemented**. Event deduplication, idempotency and replay protection are **not implemented** (AC-18 pending). Where a flow says the backend dedupes, that is target behaviour. The Bearer 401 behaviour exists but has not been verified against a live Vapi delivery.
 
 ## How to read this document
 
@@ -138,7 +138,7 @@ flowchart TD
 **Steps**
 1. The caller dials the number. A free Vapi number is inbound-only **[VERIFIED]**; the number is bound to a **saved** assistant that has the backend's server URL and credential (`system_architecture.md` §6.1).
 2. The assistant plays a fixed first message. Proposed wording: *"Thank you for calling Anderson Growth Partners. I'm an AI assistant. I can answer common questions, help book an introductory consultation, or take a message. How can I help you today?"* The text is part of the assistant configuration, so it plays even if our backend is down.
-3. Vapi sends a `status-update` **[VERIFIED: sent by default]**. In the target design the backend verifies the credential (Bearer in Stage 1, HMAC later), dedupes, creates the call record (state `in_progress`) and stores the caller's number in E.164 form, if present. None of these steps is implemented yet; the skeleton only validates and acknowledges the event.
+3. Vapi sends a `status-update` **[VERIFIED: sent by default]**. In the target design the backend verifies the credential (Bearer in Stage 1, HMAC later), dedupes, creates the call record (state `in_progress`) and stores the caller's number in E.164 form, if present. Only the Stage 1 Bearer check is implemented (tested with synthetic credentials, never against a live Vapi delivery); the remaining steps are not, and the skeleton otherwise only validates and acknowledges the event.
 
 **Data written:** `calls` row (`call_id`, `started_at`, `caller_phone`).
 
@@ -678,7 +678,7 @@ stateDiagram-v2
 | 9 | Backend crashes mid-booking | Call likely continues with tool failures | On restart `executing` bookings become `unknown` and are reconciled | `bookings` | If unresolved |
 | 10 | Worker crashes mid-operation | Nothing visible | Lease expires, row returns to `pending` | `outbox` | None unless exhausted |
 | 11 | Duplicate webhook | Nothing visible | Target: dedupe returns the stored response (not implemented; AC-18 pending) | `call_events` | None |
-| 12 | Webhook authentication fails (for example a rotated credential) | Tools fail on every call | Target: 401 on every request (not implemented or verified; Bearer first per D-06) | Logs | **Alert on repeated 401s** |
+| 12 | Webhook authentication fails (for example a rotated credential) | Tools fail on every call | 401 on every request (Stage 1 Bearer implemented per D-06, tested with synthetic credentials only; not verified live) | Logs | **Alert on repeated 401s** |
 | 13 | Vapi or its model/voice providers fail | Call fails before reaching us | Outside our control. Vapi has fallback-plan features that were not read | Vapi's own records | Out of scope |
 | 14 | Concurrent-line limit reached | **[UNVERIFIED]** | **[UNVERIFIED]** | — | Observe in Q-09 |
 

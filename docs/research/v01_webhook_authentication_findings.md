@@ -1,12 +1,12 @@
 # V-01 — Vapi Webhook Authentication: Corrected Findings
 
-> **Status:** Draft for review. Documentation-only correction. Nothing here is implemented or tested.
+> **Status:** Draft for review. Documentation-only correction. This document describes research and implements nothing. Stage 1 Bearer authentication has since been implemented in code and tested with synthetic credentials only (see §0 and §F).
 > **Nature of project:** Simulated client and portfolio exercise. Not a production deployment or an authorised live client integration.
 > **Evidence basis of this document:** the repository snapshot (ZIP) and the project owner's task brief. **No network requests were made** while preparing it, so no Vapi page was re-read. Where a fact below comes from the repository's own 2026-11-05 research ledger (`docs/architecture/system_architecture.md`, Appendix A), it is attributed to that ledger, not re-confirmed here.
 
 ## 0. Current state in one paragraph
 
-`POST /webhooks/vapi` is an **unauthenticated skeleton**. It has no authentication, no replay protection and no deduplication. The approved direction is **Bearer first (Stage 1), HMAC-SHA256 later, exactly one mode active per endpoint**. Stage 1 is **not authorised or implemented yet**. No real Vapi webhook has been received.
+`POST /webhooks/vapi` requires **Stage 1 Bearer authentication** (`Authorization: Bearer <token>`, timing-safe comparison against `VAPI_WEBHOOK_SECRET`; if the secret is not configured every request is rejected with 401). It has **no HMAC verification, no replay protection and no deduplication**. The approved direction is **Bearer first (Stage 1), HMAC-SHA256 later, exactly one mode active per endpoint**; only Stage 1 exists. It has been tested with synthetic credentials only. No real Vapi webhook has been received.
 
 ## A. Documentation-confirmed facts
 
@@ -73,7 +73,7 @@ Design consequence: deduplication (AC-18) is needed regardless as a precaution, 
 - **No real Vapi webhook delivery has been tested.**
 - **No live authentication test has passed.**
 - **No HMAC signature has been independently verified.**
-- Documentation review is not equivalent to live integration verification. The 18 backend tests from the previous milestone use synthetic payloads only, and none exercises authentication.
+- Documentation review is not equivalent to live integration verification. The 18 backend tests from the previous milestone use synthetic payloads only, and none exercises authentication. The Stage 1 authentication tests added since also use synthetic credentials and a simulated client only.
 
 ## G. Sources and evidence quality
 
