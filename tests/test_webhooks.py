@@ -1,4 +1,14 @@
 # All payloads below are SYNTHETIC, not captured from Vapi.
+import pytest
+
+
+@pytest.fixture
+def client(authed_client):
+    # POST /webhooks/vapi now requires Stage 1 Bearer authentication (the
+    # authentication tests are in test_webhook_auth.py). The payload-handling
+    # tests below therefore run as an authenticated caller. Their bodies and
+    # assertions are unchanged from before authentication existed.
+    return authed_client
 
 
 def post(client, body):
