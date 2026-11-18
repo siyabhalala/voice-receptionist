@@ -4,3 +4,5 @@ uvicorn==0.54.0
 pydantic-settings==2.16.2
 pytest==9.2.0
 httpx==0.28.1
+# IANA time-zone database. Python's zoneinfo needs it on Windows (no system copy).
+tzdata==2026.6
