@@ -12,7 +12,7 @@ against a real webhook delivery. The exact field names inside `call` (here
 with synthetic payloads.
 """
 
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -28,6 +28,11 @@ class VapiMessage(BaseModel):
 
     type: str = Field(min_length=1, max_length=100)
     call: CallInfo | None = None
+    # Only present on "tool-calls" messages. Items stay untyped here ON PURPOSE:
+    # one malformed item must not make FastAPI reject the whole message with a
+    # 422 (Vapi ignores non-200 replies). Each item is validated on its own in
+    # app/services/tool_dispatch.py.
+    toolCallList: list[Any] | None = None  # noqa: N815 - Vapi's wire name
 
 
 class VapiWebhookRequest(BaseModel):

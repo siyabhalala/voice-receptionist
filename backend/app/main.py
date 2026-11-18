@@ -17,6 +17,11 @@ def create_app() -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error_handler(request: Request, exc: RequestValidationError):
+        # A tool-calls message must still get HTTP 200 + per-call results (Vapi
+        # ignores other statuses); every other invalid request keeps the 422.
+        tool_calls_reply = webhooks.reply_to_invalid_tool_calls(request, exc.body)
+        if tool_calls_reply is not None:
+            return tool_calls_reply
         # Deliberately omit the submitted input: it may contain caller data.
         errors = [
             {"loc": [str(p) for p in e["loc"]], "msg": e["msg"]} for e in exc.errors()
